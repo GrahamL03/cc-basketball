@@ -61,3 +61,5 @@ a[aria-disabled=true]{opacity:.4;cursor:not-allowed}
 
 .home-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.media-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:10px}.media-stats .coach-feature{grid-column:1/-1}.media-update{font-size:1rem;line-height:1.6;user-select:text}.media-made{color:#82d9a7}.media-stats+.footnote{margin-bottom:20px}#media .dashboard-heading h1{font-size:1.8rem}body[data-view=media] header{padding:8px 14px;border:0}body[data-view=media] .brand{font-size:1.1rem}body[data-view=media] .gamebar{padding:4px 0 10px;font-size:.75rem}
 @media(max-width:760px){.home-grid{grid-template-columns:1fr}nav{grid-template-columns:repeat(var(--nav-count,4),minmax(0,1fr))}nav a{font-size:.8rem}.media-stats{grid-template-columns:1fr 1fr;gap:10px}#media .dashboard-heading h1{font-size:1.45rem}#dashboard .dashboard-heading h1{font-size:1.35rem}}
+
+@media(max-width:760px){#nl-badge-frame{bottom:calc(82px + env(safe-area-inset-bottom))!important}}
