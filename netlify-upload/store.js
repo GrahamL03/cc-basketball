@@ -19,8 +19,8 @@ export class Store {
   async connect(email,password){
     if(this.demo){this.user={uid:'demo-scorer',role:'demo'};}
     else if(this.netlify){
-      if(!['shots','quality','viewer'].includes(email))throw new Error('Choose your account role.');
-      this.user={uid:'netlify-'+email,role:email};this.accessKey=password;
+      if(!['shots','quality','viewer'].includes(email))throw new Error('Choose your role.');
+      this.user={uid:'netlify-'+email,role:email};
     }
     else {
       const auth=await this.request(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(this.config.apiKey)}`,{method:'POST',body:JSON.stringify({email,password,returnSecureToken:true}),headers:{'Content-Type':'application/json'}});
@@ -34,7 +34,7 @@ export class Store {
     this.timer=setInterval(()=>{if(!this.refreshing){this.refreshing=true;this.refresh().catch(()=>{}).finally(()=>this.refreshing=false);}},this.netlify?2000:1000);
   }
   netlifyURL(path=''){return `/.netlify/functions/game?game=${encodeURIComponent(this.game)}${path?'&path='+encodeURIComponent(path):''}`;}
-  netlifyHeaders(){return {'Authorization':'Bearer '+this.accessKey,'X-CC-Role':this.user.role,'Content-Type':'application/json'};}
+  netlifyHeaders(){return {'X-CC-Role':this.user.role,'Content-Type':'application/json'};}
   async url(path=''){
     if(Date.now()>this.expires-60000){
       const auth=await this.request(`https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(this.config.apiKey)}`,{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',refresh_token:this.refreshToken})});
@@ -62,5 +62,5 @@ export class Store {
     // A successful write is acknowledged even if the following read is unavailable.
     await this.refresh().catch(()=>{});
   }
-  close(){this.closed=true;clearInterval(this.timer);if(this.demo&&this.onStorage)window.removeEventListener('storage',this.onStorage);this.accessKey=null;}
+  close(){this.closed=true;clearInterval(this.timer);if(this.demo&&this.onStorage)window.removeEventListener('storage',this.onStorage);}
 }

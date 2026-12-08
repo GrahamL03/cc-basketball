@@ -60,8 +60,8 @@ class Store {
   async connect(email,password){
     if(this.demo){this.user={uid:'demo-scorer',role:'demo'};}
     else if(this.netlify){
-      if(!['shots','quality','viewer'].includes(email))throw new Error('Choose your account role.');
-      this.user={uid:'netlify-'+email,role:email};this.accessKey=password;
+      if(!['shots','quality','viewer'].includes(email))throw new Error('Choose your role.');
+      this.user={uid:'netlify-'+email,role:email};
     }
     else {
       const auth=await this.request(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(this.config.apiKey)}`,{method:'POST',body:JSON.stringify({email,password,returnSecureToken:true}),headers:{'Content-Type':'application/json'}});
@@ -75,7 +75,7 @@ class Store {
     this.timer=setInterval(()=>{if(!this.refreshing){this.refreshing=true;this.refresh().catch(()=>{}).finally(()=>this.refreshing=false);}},this.netlify?2000:1000);
   }
   netlifyURL(path=''){return `/.netlify/functions/game?game=${encodeURIComponent(this.game)}${path?'&path='+encodeURIComponent(path):''}`;}
-  netlifyHeaders(){return {'Authorization':'Bearer '+this.accessKey,'X-CC-Role':this.user.role,'Content-Type':'application/json'};}
+  netlifyHeaders(){return {'X-CC-Role':this.user.role,'Content-Type':'application/json'};}
   async url(path=''){
     if(Date.now()>this.expires-60000){
       const auth=await this.request(`https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(this.config.apiKey)}`,{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',refresh_token:this.refreshToken})});
@@ -103,7 +103,7 @@ class Store {
     // A successful write is acknowledged even if the following read is unavailable.
     await this.refresh().catch(()=>{});
   }
-  close(){this.closed=true;clearInterval(this.timer);if(this.demo&&this.onStorage)window.removeEventListener('storage',this.onStorage);this.accessKey=null;}
+  close(){this.closed=true;clearInterval(this.timer);if(this.demo&&this.onStorage)window.removeEventListener('storage',this.onStorage);}
 }
 
 
@@ -185,9 +185,10 @@ window.addEventListener('hashchange',route);
 document.addEventListener('click',e=>{const link=e.target.closest('a[aria-disabled="true"]');if(link){e.preventDefault();$('game-code').focus();}});
 $('credentials').hidden=demo;
 $('netlify-role-field').hidden=!netlifyMode;$('email-field').hidden=netlifyMode;
-$('email').required=!demo&&!netlifyMode;$('password').required=!demo;
-$('password-label').textContent=netlifyMode?'Role access key':'Password';
-if(netlifyMode)$('setup-note').textContent='Use the same game code on all three phones. Choose the account role and enter its private access key.';
+$('email').required=!demo&&!netlifyMode;$('password').required=!demo&&!netlifyMode;
+$('password').closest('label').hidden=netlifyMode;
+$('password-label').textContent='Password';
+if(netlifyMode)$('setup-note').textContent='Use the same game code on all three phones. Choose the role for this phone.';
 $('join-button').textContent='Open game';
 $('join-form').addEventListener('submit',async e=>{
   e.preventDefault();$('join-button').disabled=true;
@@ -196,7 +197,7 @@ $('join-form').addEventListener('submit',async e=>{
   if(draft||busy||contextBusy||selecting){tell('Finish the current entry before changing games.');$('join-button').disabled=false;return;}
   store?.close();state={};gradingId=null;gameReady=false;dashboardPeriod='All';dashboardTab='summary';dashboardFilter='all';$('dashboard-period').value='All';
   store=new Store(config,game,s=>{state=s;if(store.user)render();},text=>$('connection').textContent=text);
-  try{await store.connect(netlifyMode?$('netlify-role').value:$('email').value.trim(),$('password').value);$('password').value='';gameReady=true;$('game-label').textContent=game;$('identity').textContent=demo?'':`Account role: ${store.user.role}`;$('setup-note').textContent=`Current game: ${game}`;render();route();}
+  try{await store.connect(netlifyMode?$('netlify-role').value:$('email').value.trim(),$('password').value);$('password').value='';gameReady=true;$('game-label').textContent=game;$('identity').textContent=demo?'':`Role: ${store.user.role}`;$('setup-note').textContent=`Current game: ${game}`;render();route();}
   catch(error){store.close();store=null;state={};gameReady=false;render();route();tell(`Could not open game: ${error.message}`);}
   finally{$('join-button').disabled=false;}
 });

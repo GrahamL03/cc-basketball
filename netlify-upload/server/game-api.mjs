@@ -1,10 +1,8 @@
-import {createHash,timingSafeEqual} from 'node:crypto';
 import {ZONES,GRADES} from '../model.js';
 
 class ApiError extends Error{constructor(status,message){super(message);this.status=status;}}
 const fail=(status,message)=>{throw new ApiError(status,message);};
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
-const equal=(a,b)=>timingSafeEqual(createHash('sha256').update(a).digest(),createHash('sha256').update(b).digest());
 const exact=(object,keys)=>object&&typeof object==='object'&&!Array.isArray(object)&&Object.keys(object).length===keys.length&&keys.every(k=>Object.hasOwn(object,k));
 const reversal=x=>Number.isInteger(x)&&x>=0&&x<=99;
 const response=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -52,13 +50,11 @@ function mutate(state,path,value,role){
   }
 }
 
-export function createGameHandler(storage,env){
+export function createGameHandler(storage){
   return async request=>{
     try{
-      const secrets={shots:env.CC_SHOTS_KEY,quality:env.CC_POSSESSIONS_KEY,viewer:env.CC_VIEWER_KEY};
-      if(Object.values(secrets).some(v=>typeof v!=='string'||v.length<16)||new Set(Object.values(secrets)).size!==3)fail(503,'Set three different access keys (16+ characters each) in Netlify, then redeploy.');
-      const role=request.headers.get('X-CC-Role'),token=request.headers.get('Authorization')?.replace(/^Bearer /,'');
-      if(!Object.hasOwn(secrets,role)||!token||token.length>256||!equal(token,secrets[role]))fail(401,'Incorrect role or access key.');
+      const role=request.headers.get('X-CC-Role');
+      if(!['shots','quality','viewer'].includes(role))fail(400,'Choose Shot Tracker, Possessions, or Dashboard.');
       if(!['GET','POST'].includes(request.method))fail(405,'Method not allowed.');
       if(request.headers.has('Origin')&&request.headers.get('Origin')!==new URL(request.url).origin)fail(403,'Use this site directly to connect.');
       const url=new URL(request.url),game=url.searchParams.get('game');
