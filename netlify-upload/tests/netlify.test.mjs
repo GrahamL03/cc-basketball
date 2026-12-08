@@ -61,6 +61,22 @@ test('Netlify concurrent writes retry without losing a possession or a shot',asy
   assert.equal(stats.ft.length,1);assert.equal(stats.fg.length,1);assert.equal(stats.grades.Review,1);
 });
 
+test('coach can run all tools and media is read only',async()=>{
+  const handler=createGameHandler(mockStorage());
+  const context={id:uid(),type:'Transition',reversals:0};
+  assert.equal((await call(handler,'coach',{path:'context',value:context})).status,200);
+  const shot={...newShot({zone:'top',period:'Q1',context,createdBy:'netlify-coach'}),made:true};
+  assert.equal((await call(handler,'coach',{path:'shots/'+shot.id,value:shot})).status,200);
+  assert.equal((await call(handler,'coach',{path:`shots/${shot.id}/grade`,value:'Silver'})).status,200);
+  assert.equal((await call(handler,'media')).status,200);
+  assert.equal((await call(handler,'media',{path:'context',value:context})).status,403);
+  assert.equal((await call(handler,'media',{path:`shots/${shot.id}/grade`,value:'Gold'})).status,403);
+  assert.equal((await call(handler,'coach',{path:`shots/${shot.id}/deleted`,value:true})).status,200);
+  const client=new Store({},'test-game',()=>{},()=>{});client.demo=false;client.user={role:'coach'};
+  assert.equal(client.can('shots'),true);assert.equal(client.can('quality'),true);assert.equal(client.can('media'),true);
+  client.user={role:'media'};assert.equal(client.can('shots'),false);assert.equal(client.can('quality'),false);
+});
+
 test('three real client instances use the Netlify handler for the full courtside workflow',async()=>{
   const originalFetch=globalThis.fetch,handler=createGameHandler(mockStorage()),clients=[];
   globalThis.fetch=(url,options={})=>handler(new Request('https://cc.example'+url,options));

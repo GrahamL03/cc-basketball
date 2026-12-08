@@ -19,6 +19,12 @@ export function summarize(shots){
   const makes=a=>a.filter(s=>s.made).length;
   return {fg,ft,swung,fgm:makes(fg),ftm:makes(ft),swungMakes:makes(swung),grades:Object.fromEntries(GRADES.map(g=>[g,shots.filter(s=>s.grade===g).length]))};
 }
+export function summarizeMedia(shots){
+  const s=summarize(shots),two=s.fg.filter(s=>s.points===2),three=s.fg.filter(s=>s.points===3);
+  const makes=a=>a.filter(s=>s.made).length;
+  const periods=['Q1','Q2','Q3','Q4',...['OT1','OT2','OT3','OT4'].filter(p=>shots.some(s=>s.period===p))];
+  return {points:shots.reduce((sum,s)=>sum+(s.made?s.points:0),0),fgm:s.fgm,fga:s.fg.length,ftm:s.ftm,fta:s.ft.length,twoMade:makes(two),twoAttempts:two.length,threeMade:makes(three),threeAttempts:three.length,periods:periods.map(period=>({period,points:shots.filter(s=>s.period===period&&s.made).reduce((sum,s)=>sum+s.points,0)}))};
+}
 export function newShot({zone,period,context,createdBy,now=Date.now()}){
   // Only the quality tracker manages possessions. Shot entry can proceed before
   // the first possession, without inventing a Half Court / zero-reversal record.

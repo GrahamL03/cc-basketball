@@ -17,9 +17,9 @@ export class Store {
     return data;
   }
   async connect(email,password){
-    if(this.demo){this.user={uid:'demo-scorer',role:'demo'};}
+    if(this.demo){const role=['shots','quality','coach','media','viewer'].includes(email)?email:'demo';this.user={uid:'demo-'+role,role};}
     else if(this.netlify){
-      if(!['shots','quality','viewer'].includes(email))throw new Error('Choose your role.');
+      if(!['shots','quality','coach','media','viewer'].includes(email))throw new Error('Choose your role.');
       this.user={uid:'netlify-'+email,role:email};
     }
     else {
@@ -51,7 +51,7 @@ export class Store {
     try{const state=await this.read();if(this.closed)return;const next=state||{};const changed=JSON.stringify(next)!==JSON.stringify(this.state);this.state=next;this.lastSync=Date.now();if(changed)this.onState(this.state);this.onStatus(this.demo?'Saved on this device':this.netlify?'Live · syncing every 2 seconds':'Live · syncing every second');}
     catch(error){this.onStatus('Sync unavailable · entries paused');throw error;}
   }
-  can(role){return this.demo || this.user?.role===role;}
+  can(role){return (this.demo&&this.user?.role==='demo')||this.user?.role==='coach'||this.user?.role===role;}
   async write(path,value,role){
     if(!this.can(role))throw new Error(`This action requires the ${role} account.`);
     if(this.demo){

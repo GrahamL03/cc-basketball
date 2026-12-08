@@ -1,15 +1,18 @@
-import {ZONES,GRADES,uid,activeShots,pct,summarize,newShot,toCSV} from './model.js';
+import {ZONES,GRADES,uid,activeShots,pct,summarize,summarizeMedia,newShot,toCSV} from './model.js';
 import {Store,usesNetlify} from './store.js';
 const $=id=>document.getElementById(id);
 const config=window.CC_CONFIG||{};
 const netlifyMode=usesNetlify(config);
 const demo=!netlifyMode&&(!config.apiKey||!config.databaseURL);
+const useRoleSelection=netlifyMode||config.backend==='netlify';
 let store,state={},draft=null,busy=false,contextBusy=false,selecting=false,messageTimer,gradingId=null,gameReady=false;
 let dashboardTab='summary',dashboardPeriod='All',dashboardFilter='all';
+let mediaPeriod='All';
 const can=role=>!!store?.user && store.can(role);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const zoneName=id=>id==='ft'?'Free throw':ZONES.find(z=>z.id===id)?.name||id;
 const short=id=>id?.slice(0,8)||'—';
+const ownsOrCoaches=s=>store?.user?.role==='coach'||s.createdBy===store?.user?.uid;
 function tell(message){$('message').textContent=message;$('message').hidden=false;clearTimeout(messageTimer);messageTimer=setTimeout(()=>$('message').hidden=true,9000);}
 function court(interactive,shots=[]){
   return `<svg viewBox="0 0 340 260" class="court" aria-label="Basketball half court${interactive?' zone selection':''}" role="${interactive?'group':'img'}">${ZONES.map(z=>`<path class="zone ${draft?.zone===z.id&&interactive?'selected':''}" d="${z.path}" ${interactive?`data-zone="${z.id}" role="button" tabindex="0" aria-label="${z.name}" aria-pressed="${draft?.zone===z.id}"`:''}/>`).join('')}<path class="court-line" d="M8 8H332V250H8Z M128 8V139H212V8 M149 25H191 M170 25V37 M161 42a9 9 0 1 0 18 0a9 9 0 1 0 -18 0 M128 139a42 42 0 0 0 84 0"/>${ZONES.map(z=>{
@@ -42,6 +45,18 @@ function renderDashboard(allShots){
   document.querySelectorAll('[data-dashboard-tab]').forEach(b=>{const active=b.dataset.dashboardTab===dashboardTab;b.setAttribute('aria-selected',String(active));$('dash-'+b.dataset.dashboardTab).hidden=!active;});
   document.querySelectorAll('[data-shot-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.shotFilter===dashboardFilter)));
 }
+function renderMedia(allShots){
+  const shots=allShots.filter(s=>mediaPeriod==='All'||s.period===mediaPeriod),s=summarizeMedia(shots);
+  $('media-scope').textContent=`${shots.length} attempt${shots.length===1?'':'s'}`;
+  $('media-stats').innerHTML=`<article class="coach-feature"><span>Tracked CC points${mediaPeriod==='All'?'':' · '+esc(mediaPeriod)}</span><div class="feature-numbers"><strong>${s.points}</strong><span>${s.threeMade}<small>three-pointers made</small></span></div><p>From made shots and free throws</p></article>`+
+    [['Field goals',s.fgm,s.fga],['2-point shots',s.twoMade,s.twoAttempts],['3-point shots',s.threeMade,s.threeAttempts],['Free throws',s.ftm,s.fta]].map(([label,m,a])=>`<article class="coach-small"><span>${label}</span><strong>${pct(m,a)}</strong><small>${m} / ${a} makes / attempts</small></article>`).join('');
+  const periodStats=summarizeMedia(allShots).periods;
+  $('media-periods').innerHTML=`<table><thead><tr><th>Period</th><th>CC points</th></tr></thead><tbody>${periodStats.map(p=>`<tr><td>${p.period}</td><td>${p.points}</td></tr>`).join('')}</tbody></table>`;
+  const update=`CC Basketball${mediaPeriod==='All'?'':' · '+mediaPeriod}: ${s.points} tracked points. FG ${s.fgm}/${s.fga} (${pct(s.fgm,s.fga)}), 3PT ${s.threeMade}/${s.threeAttempts} (${pct(s.threeMade,s.threeAttempts)}), FT ${s.ftm}/${s.fta} (${pct(s.ftm,s.fta)}). Based on logged attempts; verify with the official scorebook.`;
+  $('media-update').textContent=update;
+  $('media-recent').innerHTML=shots.length?shots.slice(0,15).map(s=>`<article class="shot-row"><div class="shot-heading"><div><b>${esc(zoneName(s.zone))} · ${s.made?'Make':'Miss'}</b><div class="shot-meta">${esc(s.period)} · #${short(s.id)}</div></div><span class="badge ${s.made?'media-made':''}">${s.made?'+'+s.points:'0'} pts</span></div></article>`).join(''):'<p class="empty">No attempts recorded in this period.</p>';
+  $('media-copy').disabled=!gameReady;
+}
 function renderDraft(){
   $('entry-court').innerHTML=court(true);
   $('draft-info').textContent=selecting?'Selecting shot…':draft?`#${short(draft.id)} · ${draft.period} · ${zoneName(draft.zone)}`:'No attempt selected';
@@ -54,7 +69,12 @@ function renderDraft(){
 function render(){
   const shots=activeShots(state),c=state.context;
   $('export').disabled=!gameReady;
-  document.querySelectorAll('a[href="#shots"],a[href="#quality"],a[href="#dashboard"]').forEach(a=>{a.setAttribute('aria-disabled',String(!gameReady));});
+  document.querySelectorAll('a[href="#shots"],a[href="#quality"],a[href="#dashboard"],a[href="#media"]').forEach(a=>{
+    a.setAttribute('aria-disabled',String(!gameReady));
+    const role=a.hash==='#shots'?'shots':a.hash==='#quality'?'quality':a.hash==='#media'?'media':null;
+    a.hidden=!!(gameReady&&role&&!can(role));
+  });
+  document.querySelector('nav').style.setProperty('--nav-count',[...document.querySelectorAll('nav a')].filter(a=>!a.hidden).length);
   $('shot-context').textContent='Select location, then record the result.';
   $('possession-id').textContent=c?`Possession ${short(c.id)}`:'Start a possession here to attach type and reversals to new shots.';
   $('reversal-count').textContent=c?.reversals??0;
@@ -62,7 +82,7 @@ function render(){
   $('plus').disabled=!c||!can('quality')||contextBusy||c.reversals>=99;
   $('minus').disabled=!c||!can('quality')||contextBusy||c.reversals===0;
   $('new-possession').disabled=!can('quality')||contextBusy;
-  $('undo').disabled=busy||!can('shots')||!shots.some(s=>s.createdBy===store.user.uid);
+  $('undo').disabled=busy||!can('shots')||!shots.some(ownsOrCoaches);
   const unresolved=shots.filter(s=>['Pending','Review'].includes(s.grade));
   const resolved=shots.filter(s=>!['Pending','Review'].includes(s.grade));
   $('shot-list').innerHTML=[...unresolved,...resolved.slice(0,10)].map(s=>`${row(s,false,false)}<button class="wide quiet" data-edit-grade="${s.id}" ${!can('shots')||busy?'disabled':''}>${['Pending','Review'].includes(s.grade)?'Grade shot':'Edit grade'} #${short(s.id)}</button>`).join('')||'<p class="empty">No attempts yet.</p>';
@@ -70,15 +90,16 @@ function render(){
   $('grade-sheet').hidden=!gradingShot;
   $('grade-entry').innerHTML=gradingShot?row(gradingShot,true,false):'';
   renderDashboard(shots);
+  renderMedia(shots);
   renderDraft();
 }
-function route(){let page=['shots','quality','dashboard'].includes(location.hash.slice(1))?location.hash.slice(1):'home';if(!gameReady&&page!=='home'){page='home';history.replaceState(null,'','#home');}document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==page);document.querySelectorAll('nav a').forEach(a=>{if(a.hash===`#${page}`)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});document.body.dataset.view=page;window.scrollTo(0,0);$('home-footer').hidden=page!=='home';}
+function route(){let page=['shots','quality','dashboard','media'].includes(location.hash.slice(1))?location.hash.slice(1):'home';if(!gameReady&&page!=='home'){page='home';history.replaceState(null,'','#home');}if(gameReady&&((page==='shots'&&!can('shots'))||(page==='quality'&&!can('quality'))||(page==='media'&&!can('media')))){page='dashboard';history.replaceState(null,'','#dashboard');}document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==page);document.querySelectorAll('nav a').forEach(a=>{if(a.hash===`#${page}`)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});document.body.dataset.view=page;window.scrollTo(0,0);$('home-footer').hidden=page!=='home';}
 window.addEventListener('hashchange',route);
 document.addEventListener('click',e=>{const link=e.target.closest('a[aria-disabled="true"]');if(link){e.preventDefault();$('game-code').focus();}});
-$('credentials').hidden=demo;
-$('netlify-role-field').hidden=!netlifyMode;$('email-field').hidden=netlifyMode;
-$('email').required=!demo&&!netlifyMode;$('password').required=!demo&&!netlifyMode;
-$('password').closest('label').hidden=netlifyMode;
+$('credentials').hidden=demo&&!useRoleSelection;
+$('netlify-role-field').hidden=!useRoleSelection;$('email-field').hidden=useRoleSelection;
+$('email').required=!demo&&!useRoleSelection;$('password').required=!demo&&!useRoleSelection;
+$('password').closest('label').hidden=useRoleSelection;
 $('password-label').textContent='Password';
 if(netlifyMode)$('setup-note').textContent='Use the same game code on all three phones. Choose the role for this phone.';
 $('join-button').textContent='Open game';
@@ -87,9 +108,9 @@ $('join-form').addEventListener('submit',async e=>{
   const game=$('game-code').value.trim().toLowerCase();
   if(!/^[a-z0-9/-]{3,48}$/.test(game)){tell('Use 3–48 letters, numbers, hyphens, or slashes for the game code.');$('join-button').disabled=false;return;}
   if(draft||busy||contextBusy||selecting){tell('Finish the current entry before changing games.');$('join-button').disabled=false;return;}
-  store?.close();state={};gradingId=null;gameReady=false;dashboardPeriod='All';dashboardTab='summary';dashboardFilter='all';$('dashboard-period').value='All';
+  store?.close();state={};gradingId=null;gameReady=false;dashboardPeriod='All';dashboardTab='summary';dashboardFilter='all';mediaPeriod='All';$('dashboard-period').value='All';$('media-period').value='All';
   store=new Store(config,game,s=>{state=s;if(store.user)render();},text=>$('connection').textContent=text);
-  try{await store.connect(netlifyMode?$('netlify-role').value:$('email').value.trim(),$('password').value);$('password').value='';gameReady=true;$('game-label').textContent=game;$('identity').textContent=demo?'':`Role: ${store.user.role}`;$('setup-note').textContent=`Current game: ${game}`;render();route();}
+  try{await store.connect(useRoleSelection?$('netlify-role').value:$('email').value.trim(),$('password').value);$('password').value='';gameReady=true;$('game-label').textContent=game;$('identity').textContent=demo?'':`Role: ${store.user.role}`;$('setup-note').textContent=`Current game: ${game}`;render();route();}
   catch(error){store.close();store=null;state={};gameReady=false;render();route();tell(`Could not open game: ${error.message}`);}
   finally{$('join-button').disabled=false;}
 });
@@ -118,7 +139,7 @@ async function logShot(made){
   }finally{busy=false;render();}
 }
 $('make').onclick=()=>logShot(true);$('miss').onclick=()=>logShot(false);
-$('undo').onclick=async()=>{if(busy)return;const latest=activeShots(state).find(s=>s.createdBy===store.user.uid);if(!latest)return;busy=true;render();try{await store.write(`shots/${latest.id}/deleted`,true,'shots');tell(`Removed #${short(latest.id)} from the scorebook.`);}catch(error){tell(`Undo failed: ${error.message}`);}finally{busy=false;render();}};
+$('undo').onclick=async()=>{if(busy)return;const latest=activeShots(state).find(ownsOrCoaches);if(!latest)return;busy=true;render();try{await store.write(`shots/${latest.id}/deleted`,true,'shots');tell(`Removed #${short(latest.id)} from the scorebook.`);}catch(error){tell(`Undo failed: ${error.message}`);}finally{busy=false;render();}};
 async function changeContext(change){
   if(contextBusy||!can('quality'))return;contextBusy=true;render();
   try{const current=await store.read('context');const next=change(current);if(next)await store.write('context',next,'quality');}
@@ -136,6 +157,8 @@ $('dashboard-period').onchange=e=>{dashboardPeriod=e.target.value;renderDashboar
 document.querySelectorAll('[data-shot-filter]').forEach(b=>b.onclick=()=>{dashboardFilter=b.dataset.shotFilter;renderDashboard(activeShots(state));});
 $('attention-jump').onclick=()=>{dashboardTab='recent';dashboardFilter='unresolved';renderDashboard(activeShots(state));window.scrollTo(0,0);};
 document.querySelector('.dashboard-tabs').onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=[...document.querySelectorAll('[data-dashboard-tab]')],index=tabs.indexOf(document.activeElement);const next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;tabs[next].click();tabs[next].focus();};
+$('media-period').onchange=e=>{mediaPeriod=e.target.value;renderMedia(activeShots(state));};
+$('media-copy').onclick=async()=>{try{await navigator.clipboard.writeText($('media-update').textContent);tell('Game update copied.');}catch{tell('Select and copy the game update text below.');}};
 $('export').onclick=()=>{const blob=new Blob([toCSV(Object.values(state.shots||{}).sort((a,b)=>a.createdAt-b.createdAt))],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`cc-basketball-${store.game.replaceAll('/','-')}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 window.addEventListener('beforeunload',e=>{if(draft||busy){e.preventDefault();e.returnValue='';}});
 $('game-code').value='cc-demo-12/7';
