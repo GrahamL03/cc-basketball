@@ -6,7 +6,7 @@ const netlifyMode=usesNetlify(config);
 const demo=!netlifyMode&&(!config.apiKey||!config.databaseURL);
 const useRoleSelection=netlifyMode||config.backend==='netlify';
 let store,state={},draft=null,busy=false,contextBusy=false,selecting=false,messageTimer,gradingId=null,gameReady=false;
-let dashboardTab='summary',dashboardPeriod='All',dashboardFilter='all';
+let dashboardTab='summary',dashboardPeriod='All',dashboardFilter='all',courtMode='results';
 let mediaPeriod='All';
 const can=role=>!!store?.user && store.can(role);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -14,11 +14,17 @@ const zoneName=id=>id==='ft'?'Free throw':ZONES.find(z=>z.id===id)?.name||id;
 const short=id=>id?.slice(0,8)||'—';
 const ownsOrCoaches=s=>store?.user?.role==='coach'||s.createdBy===store?.user?.uid;
 function tell(message){$('message').textContent=message;$('message').hidden=false;clearTimeout(messageTimer);messageTimer=setTimeout(()=>$('message').hidden=true,9000);}
-function court(interactive,shots=[]){
+function court(interactive,shots=[],mode='results'){
   return `<svg viewBox="0 0 340 260" class="court" aria-label="Basketball half court${interactive?' zone selection':''}" role="${interactive?'group':'img'}">${ZONES.map(z=>`<path class="zone ${draft?.zone===z.id&&interactive?'selected':''}" d="${z.path}" ${interactive?`data-zone="${z.id}" role="button" tabindex="0" aria-label="${z.name}" aria-pressed="${draft?.zone===z.id}"`:''}/>`).join('')}<path class="court-line" d="M8 8H332V250H8Z M128 8V139H212V8 M149 25H191 M170 25V37 M161 42a9 9 0 1 0 18 0a9 9 0 1 0 -18 0 M128 139a42 42 0 0 0 84 0"/>${ZONES.map(z=>{
     const attempts=shots.filter(s=>s.zone===z.id);const label=z.id==='left-corner'?'L corner':z.id==='right-corner'?'R corner':z.name.replace(' midrange',' mid').replace(' wing 3',' wing');
     const compact=['paint','center-mid','top'].includes(z.id),labelY=!interactive&&z.id==='top'?218:z.y;
     const markers=attempts.slice(0,compact?4:12).map((s,i)=>`<text class="marker ${s.made?'made':'missed'}" x="${z.x+(i%4-1.5)*11}" y="${z.id==='top'?200:z.y+29+Math.floor(i/4)*12}">${s.made?'●':'×'}</text>`).join('');
+    if(!interactive&&mode==='quality'){
+      const counts=GRADES.map(g=>attempts.filter(s=>s.grade===g).length),width=['left-corner','right-corner'].includes(z.id)?32:62,y=['paint','center-mid'].includes(z.id)?labelY-10:labelY;
+      let offset=0;
+      const bars=counts.map((n,i)=>{const w=attempts.length?width*n/attempts.length:0,x=z.x-width/2+offset;offset+=w;return `<rect class="court-grade-fill grade-${GRADES[i].toLowerCase()}" x="${x}" y="${y+21}" width="${w}" height="6"/>`;}).join('');
+      return `<g><title>${esc(z.name)}: ${GRADES.map((g,i)=>`${g} ${counts[i]}`).join(', ')}</title><text x="${z.x}" y="${y}">${esc(label)}</text><text class="court-grade-count" x="${z.x}" y="${y+15}">${counts.slice(0,3).map((n,i)=>`<tspan class="grade-${GRADES[i].toLowerCase()}">${i?' / ':''}${n}</tspan>`).join('')}</text><rect class="court-grade-track" x="${z.x-width/2}" y="${y+21}" width="${width}" height="6"/>${bars}${counts[3]+counts[4]?`<text class="court-unresolved" x="${z.x}" y="${y+38}">P${counts[4]} R${counts[3]}</text>`:''}</g>`;
+    }
     return `<text x="${z.x}" y="${labelY}">${esc(label)}</text>${!interactive?`<text x="${z.x}" y="${labelY+15}">${attempts.filter(s=>s.made).length}/${attempts.length}</text>${markers}`:''}`;
   }).join('')}</svg>`;
 }
@@ -38,7 +44,10 @@ function renderDashboard(allShots){
   $('quality-distribution').innerHTML=GRADES.map(g=>`<span class="distribution-${g.toLowerCase()}" style="width:${shots.length?100*s.grades[g]/shots.length:0}%"></span>`).join('');
   $('attention-jump').innerHTML=`<span><b>${pending}</b> Pending</span><span><b>${review}</b> Review</span><span class="attention-action">${pending+review?'View shots':shots.length?'All graded':'No attempts'}</span>`;
   $('attention-jump').disabled=!unresolved.length;
-  $('dashboard-court').innerHTML=court(false,s.fg);
+  $('dashboard-court').innerHTML=court(false,s.fg,courtMode);
+  document.querySelectorAll('[data-court-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.courtMode===courtMode)));
+  $('court-legend').innerHTML=courtMode==='quality'?GRADES.map(g=>`<span class="court-legend-${g.toLowerCase()}"><i></i>${g}</span>`).join(''):'<span class="made-key">● Make</span><span class="miss-key">× Miss</span>';
+  $('court-note').textContent=courtMode==='quality'?'Counts: Gold / Silver / Bronze. Bars show all attempts by grade; P = Pending, R = Review. Free throws excluded.':'Grouped by zone, not exact location. Totals include every field-goal attempt.';
   $('zone-table').innerHTML=`<table class="zone-summary"><thead><tr><th>Zone</th><th>M / A</th><th>Share</th></tr></thead><tbody>${ZONES.map(z=>{const a=s.fg.filter(s=>s.zone===z.id),share=s.fg.length?100*a.length/s.fg.length:0;return `<tr><td><span>${z.name}</span><div class="zone-share-track"><span style="width:${share}%"></span></div></td><td>${a.filter(s=>s.made).length} / ${a.length}</td><td>${pct(a.length,s.fg.length)}</td></tr>`;}).join('')}</tbody></table>`;
   $('recent-heading').textContent=dashboardFilter==='unresolved'?'Pending / Review':'Recent shots';
   $('dashboard-list').innerHTML=dashboardFilter==='unresolved'?(unresolved.length?rows(unresolved):'<p class="empty">No Pending or Review shots in this period.</p>'):rows(shots.slice(0,20));
@@ -154,6 +163,7 @@ $('grade-later').onclick=()=>{if(!busy){gradingId=null;render();window.scrollTo(
 $('shot-list').onclick=e=>{const b=e.target.closest('[data-edit-grade]');if(b&&can('shots')){gradingId=b.dataset.editGrade;render();}};
 document.querySelectorAll('[data-dashboard-tab]').forEach(b=>b.onclick=()=>{dashboardTab=b.dataset.dashboardTab;renderDashboard(activeShots(state));window.scrollTo(0,0);});
 $('dashboard-period').onchange=e=>{dashboardPeriod=e.target.value;renderDashboard(activeShots(state));};
+document.querySelectorAll('[data-court-mode]').forEach(b=>b.onclick=()=>{courtMode=b.dataset.courtMode;renderDashboard(activeShots(state));});
 document.querySelectorAll('[data-shot-filter]').forEach(b=>b.onclick=()=>{dashboardFilter=b.dataset.shotFilter;renderDashboard(activeShots(state));});
 $('attention-jump').onclick=()=>{dashboardTab='recent';dashboardFilter='unresolved';renderDashboard(activeShots(state));window.scrollTo(0,0);};
 document.querySelector('.dashboard-tabs').onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=[...document.querySelectorAll('[data-dashboard-tab]')],index=tabs.indexOf(document.activeElement);const next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;tabs[next].click();tabs[next].focus();};
